@@ -1,1048 +1,1201 @@
-window.addEventListener('DOMContentLoaded', () => {
-    const themeToggle = document.getElementById('theme-toggle');
-    const dropArea = document.getElementById('drop-area');
-    const fileInput = document.getElementById('file-input');
-    const manualDataEntry = document.getElementById('manual-data-entry');
-    const chartContainer = document.getElementById('chart__container');
-    const fileList = document.getElementById('file-list');
-    const dropdownButton = document.getElementById('dropdown-select');
-    const generateChartBtn = document.getElementById('generate-chart-btn');
-    const graphTitleInput = document.getElementById('graph-title-input');
-    const xCaptionContainer = document.getElementById('x-caption-container');
-    const yCaptionContainer = document.getElementById('y-caption-container');
-    const selectXField = document.getElementById('select-x-field');
-    const selectYField = document.getElementById('select-y-field');
-    const fieldXModal = document.getElementById('field-x-modal');
-    const fieldYModal = document.getElementById('field-y-modal');
-    const resetFileBtn = document.getElementById('reset-files-btn');
-    const exportBtn = document.getElementById('export-btn');
-    const exportSelect = document.getElementById('select-export');
+window.addEventListener("DOMContentLoaded", () => {
+  // ---------- Elements ----------
+  const $ = (id) => document.getElementById(id);
+  const themeToggle = $("theme-toggle");
+  const dropArea = $("drop-area");
+  const fileInput = $("file-input");
+  const manualDataEntry = $("manual-data-entry");
+  const chartContainer = $("chart__container");
+  const fileList = $("file-list");
+  const dropdownButton = $("dropdown-select");
+  const generateChartBtn = $("generate-chart-btn");
+  const graphTitleInput = $("graph-title-input");
+  const xCaptionContainer = $("x-captions-container");
+  const yCaptionContainer = $("y-captions-container");
+  const selectXField = $("select-x-field");
+  const selectYField = $("select-y-field");
+  const fieldXModal = $("field-x-modal");
+  const fieldYModal = $("field-y-modal");
+  const resetFileBtn = $("reset-files-btn");
+  const exportBtn = $("export-btn");
+  const exportSelect = $("select-export");
+  const printBtn = $("print-btn");
+  const tablePlaceholder = $("table-placeholder");
 
-    // State Variables
-    let uploadedData;
-    let chosenChartType = 'Line';
-    let graphTitleValue = '';
-    let xFields = new Set();
-    let yFields = new Set();
-    const fieldColors = {};
-    let exportType = 'png'; // png || pdf || svg
+  // ---------- State ----------
+  let uploadedData = [];
+  let chosenChartType = "Line";
+  let graphTitleValue = "";
+  let exportType = "png";
+  let hasChart = false;
+  let lastManual = "";
+  let pieIndex = 0;
+  const xFields = new Set();
+  const yFields = new Set();
+  const fieldColors = {};
 
-    // Error Handling
-    const errorCard = document.querySelector('.error-card');
-    const messageText = errorCard.querySelector('.message-text');
-    const subText = errorCard.querySelector('.sub-text');
-    const closeBtn = document.querySelector('#close-btn');
+  const FONT = "Inter, Arial, sans-serif";
+  const PALETTE = ["#5b6cf0", "#8b4fe8", "#d048c8", "#e85d4a", "#f6b84a"];
 
-    // Common functions
-    function getColor(index) {
-        const colors = ['#00afff', '#ff5733', '#33ff57', '#ff33a6', '#33a6ff'];
-        return colors[index % colors.length];  // Cycle through colors
-    }
+  // ---------- Helpers ----------
+  function createElement({
+    tag,
+    className,
+    id,
+    textContent,
+    width,
+    height,
+    type,
+  }) {
+    const el = document.createElement(tag);
+    if (id) el.id = id;
+    if (className) el.className = className;
+    if (textContent !== undefined && textContent !== null)
+      el.textContent = textContent;
+    if (width) el.width = width;
+    if (height) el.height = height;
+    if (type) el.type = type;
+    return el;
+  }
 
-    function createElement ({tag, className, id, textContent, width, height, type}) {
-        const element = document.createElement(tag);
-        if(id) element.id = id;
-        if(className) element.className = className
-        if(textContent) element.textContent = textContent;
-        if (width) element.width = width ;
-        if(height) element.height = height;
-        if(type) element.type = type;
-        return element;
-    }
+  const getColor = (i) => PALETTE[i % PALETTE.length];
+  const getFieldColor = (field, i) => fieldColors[field] || getColor(i);
 
-    const showError = (title = '', message = '') => {
-        messageText.textContent = title;
-        subText.textContent = message;
-
-        // Show the error card with the 'show' class
-        errorCard.classList.add('show');
-        errorCard.classList.remove('hide');
-        errorCard.style.display = 'flex';
-
-        // Auto-hide the error card after 5 seconds
-        setTimeout(() => {
-            hideError();
-        }, 5000);
+  function getTheme() {
+    const cs = getComputedStyle(document.body);
+    const v = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+    return {
+      text: v("--text", "#0b0b12"),
+      muted: v("--text-light", "#8a8a9a"),
+      grid: v("--border", "#ececf2"),
+      surface: v("--surface", "#ffffff"),
+      ink: v("--ink", "#000000"),
+      inkText: v("--ink-text", "#ffffff"),
     };
+  }
 
-    const hideError = () => {
-        // Add the 'hide' class to start the transition
-        errorCard.classList.add('hide');
-        errorCard.classList.remove('show');
+  function hexToRgb(hex) {
+    let h = hex.replace("#", "");
+    if (h.length === 3)
+      h = h
+        .split("")
+        .map((c) => c + c)
+        .join("");
+    const n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
 
-        // Once the transition ends, set display to 'none'
-        errorCard.addEventListener('transitionend', () => {
-            errorCard.style.display = 'none';
-        }, { once: true }); // Ensures the event listener is triggered only once
+  // Blend a hex colour towards white by t (0 = original, 1 = white)
+  function tint(hex, t) {
+    const [r, g, b] = hexToRgb(hex);
+    return `rgb(${Math.round(r + (255 - r) * t)},${Math.round(g + (255 - g) * t)},${Math.round(b + (255 - b) * t)})`;
+  }
+
+  function vGrad(ctx, y0, y1, hex, topT = 0.35, botT = 0) {
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, tint(hex, topT));
+    g.addColorStop(1, tint(hex, botT));
+    return g;
+  }
+
+  function rr(ctx, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // Black pill label, as used for highlighted values in the design
+  function pill(ctx, th, text, cx, cy) {
+    ctx.font = `600 13px ${FONT}`;
+    const w = ctx.measureText(text).width + 20;
+    rr(ctx, cx - w / 2, cy - 13, w, 26, 9);
+    ctx.fillStyle = th.ink;
+    ctx.fill();
+    ctx.fillStyle = th.inkText;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, cx, cy + 1);
+    ctx.textBaseline = "alphabetic";
+  }
+
+  const trimNum = (x) => String(Math.round(x * 100) / 100);
+  function fmt(n) {
+    const a = Math.abs(n);
+    if (a >= 1e9) return trimNum(n / 1e9) + "B";
+    if (a >= 1e6) return trimNum(n / 1e6) + "M";
+    if (a >= 1e4) return trimNum(n / 1e3) + "K";
+    return trimNum(n);
+  }
+  const short = (s) => (s.length > 12 ? s.slice(0, 11) + "…" : s);
+
+  function niceMax(max) {
+    if (!isFinite(max) || max <= 0) return 1;
+    const e = Math.pow(10, Math.floor(Math.log10(max)));
+    const f = max / e;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e;
+  }
+
+  function makeCanvas(id, w, h) {
+    const dpr = window.devicePixelRatio || 1;
+    const c = document.createElement("canvas");
+    c.id = id;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    c.style.width = w + "px";
+    c.style.height = "auto";
+    return { c, ctx: c.getContext("2d"), w, h, dpr };
+  }
+
+  function begin(cv) {
+    cv.ctx.setTransform(cv.dpr, 0, 0, cv.dpr, 0, 0);
+    cv.ctx.clearRect(0, 0, cv.w, cv.h);
+    cv.ctx.setLineDash([]);
+    cv.ctx.textAlign = "left";
+    cv.ctx.textBaseline = "alphabetic";
+  }
+
+  function pointer(e, cv) {
+    const r = cv.c.getBoundingClientRect();
+    return {
+      x: ((e.clientX - r.left) * cv.w) / r.width,
+      y: ((e.clientY - r.top) * cv.h) / r.height,
     };
-
-    closeBtn.addEventListener('click', hideError);
-
-    function preventDefaults(e) {
-        e.preventDefault();
-        e.stopPropagation();
-    }
-
-    function handleDrop(e) {
-        const dt = e.dataTransfer;
-        const files = dt.files;
-        handleFiles(files);
-    }
-
-    function handleFiles(files) {
-        [...files].forEach(file  => {
-            if(isFileTypeAllowed(file)){
-                validateDataFileType(file);
-            } else {
-                showError('Error type', `Type is not allowed: : ${file.name}`)
-            }
-        });
-    }
-
-    const isFileTypeAllowed = (file) => {
-        const allowedFileTypes = [
-            'text/csv',
-            'application/vnd.ms-excel',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'application/json'
-        ];
-        return allowedFileTypes.includes(file.type) || isFileExtensionAllowed(file.name);
-    };
-
-    function isFileExtensionAllowed(fileName) {
-        const allowedExtensions = ['csv', 'xls', 'xlsx', 'json'];
-        const fileExtension = fileName.split('.').pop().toLowerCase();
-        return allowedExtensions.includes(fileExtension);
-    }
-
-    function addCanvasToChartContainer(canvas) {
-        chartContainer.innerHTML = '';
-        chartContainer.appendChild(canvas);
-    }
-
-    function uploadDisplayData(data, file) {
-        uploadedData = data;
-        createDataPreviewTable(data);
-        displayFile(file);
-    }
-
-    const isNumeric = (value) => !isNaN(parseFloat(value)) && isFinite(value);
-
-    const toggleTheme = () => {
-        const body = document.body;
-        if (themeToggle.checked) {
-            body.classList.add('dark-mode');
-        } else {
-            body.classList.remove('dark-mode');
-        }
-    }
-
-    themeToggle.addEventListener('change', toggleTheme);
-
-    ['dragenter', 'dragover', 'grapleave', 'drop'].forEach(eventName => {
-        dropArea.addEventListener(eventName, preventDefaults, false)
-    });
-
-
-    ['dragenter', 'dragover'].forEach(eventName => {
-        dropArea.addEventListener(eventName, () => dropArea.classList.add('active'), false);
-    });
-
-    ['dragleave', 'drop'].forEach(eventName => {
-        dropArea.addEventListener(eventName, () => dropArea.classList.remove('active'), false);
-    });
-
-    dropArea.addEventListener('drop', handleDrop, false);
-
-    dropArea.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', (e) => handleFiles(fileInput.files));
-
-        function validateDataFileType(file) {
-        switch (file.type) {
-            case 'application/json':
-                validateJsonFile(file);
-                break;
-            case 'text/csv':
-                validateCSVFile(file);
-                break;
-            case 'application/vnd.ms-excel' :
-                validateXLSFile(file);
-                break;
-            case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' :
-                validateXLSFile(file);
-                break;
-            default:
-                break;
-        }
-    }
-
-    function displayFile(file) {
-        fileList.innerHTML = '';
-        const fileItem = createElement({
-            tag:'div',
-            className:'file-item',
-            textContent: `${file.name} (${Math.round(file.size / 1024 )})`
-        });
-        fileList.appendChild(fileItem);
-    }
-
-    // Functions to validate file
-
-    function validateJsonFile(file) {
-        if(file && file.type === "application/json") {
-            const reader = new FileReader();
-
-            reader.onload = function(e) {
-                try {
-                    const jsonData = JSON.parse(e.target.result);
-                    uploadDisplayData(jsonData, file);
-                } catch(error) {
-
-                    showError('Invalid JSON file', '');
-                }
-            };
-
-            reader.readAsText(file);
-        } else {
-            showError("Please upload a valid JSON file")
-        }
-    }
-
-    function validateCSVFile(file) {
-        if(file) {
-            const reader = new FileReader();
-
-            reader.onload = function (e) {
-                try {
-                    const csvArray = csvToArr(e.target.result, ",");
-                    uploadDisplayData(csvArray, file);
-                } catch (error) {
-                    const errorMessage = `Invalid CSV file: ${error}`
-                    alert(errorMessage);
-                }
-            }
-            reader.readAsText(file);
-        }
-    }
-
-    function csvToArr(stringVal, splitter) {
-        const [keys, ...rest] = stringVal
-            .trim()
-            .split("\n")
-            .map((item) => item.split(splitter));
-
-        const formedArr = rest.map((item) => {
-            const object = {};
-            keys.forEach((key, index) => (object[key] = item.at(index)));
-            return object;
-        });
-        return formedArr;
-    }
-
-    function validateXLSFile(file) {
-        if(file) {
-            const reader = new FileReader();
-
-            reader.onload = function (e) {
-                const data = new Uint8Array(e.target.result);
-                const workbook = XLSX.read(data, { type: 'array' })
-
-                const firstSheetName = workbook.SheetNames[0];
-                const worksheet = workbook.Sheets[firstSheetName];
-                const sheetData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
-
-                if(sheetData.length > 0) {
-                    const headers = sheetData[0];
-                    const jsonData = sheetData.slice(1).map(row => {
-                        let obj = {};
-                        headers.forEach((header, index) => {
-                            obj[header] = row[index];
-                        });
-                        return obj;
-                    });
-
-                    uploadDisplayData(jsonData, file)
-                }
-            }
-
-            reader.readAsArrayBuffer(file);
-        } else {
-            showError('File is not exist');
-        }
-    }
-
-    // Preview data table
-    const tablePlaceholder = document.getElementById("table-placeholder");
-
-    function createDataPreviewTable(tableData) {
-        tablePlaceholder.innerHTML = '';
-        const tableDiv= createElement({ tag:"table", id: "table" });
-        tablePlaceholder.appendChild(tableDiv);
-
-        createRow(tableData);
-        createColumn(tableData);
-    }
-
-    function createColumn(tableData) {
-        const columnContainer = createElement({ tag: 'tbody' });
-        const tr = createElement({ tag: 'tr'});
-        const table = document.getElementById('table');
-
-        tableData.forEach((rowData, rowIndex) => {
-            const tr = createElement({ tag: 'tr' });
-            const th = createElement({ tag: 'th', textContent: rowIndex + 1 });
-            tr.appendChild(th);
-
-            Object.values(rowData).forEach((value) => {
-                const td = createElement({ tag: 'td', textContent: value });
-                tr.appendChild(td);
-            })
-
-            columnContainer.appendChild(tr);
-        });
-
-        columnContainer.appendChild(tr);
-        table.appendChild(columnContainer);
-    }
-
-    function createRow(tableData) {
-        const dataKeys = Object.keys(tableData[0]);
-        const rowContainer = createElement({ tag: "thead" });
-        const tr = createElement({ tag: "tr" });
-        const previewDataContainer = document.getElementById('table');
-
-        const th = createElement({ tag: 'th', textContent: '' });
-        tr.appendChild(th);
-
-        dataKeys.forEach((item) => {
-            const th = createElement({ tag: 'th', textContent: item });
-            tr.appendChild(th);
-        });
-        rowContainer.appendChild(tr);
-        previewDataContainer.appendChild(rowContainer);
-    }
-
-// ! CHARTS
-// Generation chart
-
-dropdownButton.addEventListener('change', (e) => {
-    chosenChartType = e.target.value;
-});
-
-    generateChartBtn.addEventListener('click', () => drawChosenChart(chosenChartType));
-
-    function drawChosenChart(chartType) {
-        // Check if there is manual data entry
-        if (manualDataEntry.value.length) {
-            // Validate and parse JSON data
-            const validationResult = validateJsonData(manualDataEntry.value);
-            if (validationResult.error) {
-                // If there's an error, display it and return
-                return showError(validationResult.error);
-            } else {
-                // Assign validated data to uploadedData
-                uploadedData = validationResult.data;
-            }
-        }
-
-        // Check if uploadedData is valid
-        if (!uploadedData || !uploadedData.length) {
-            return showError('Export data to generate chart!');
-        }
-
-        // Draw the chosen chart
-        switch (chartType) {
-            case 'Line':
-                drawLineChart(uploadedData);
-                break;
-            case 'Bar':
-                drawBarChart(uploadedData);
-                break;
-            case 'Pie':
-                drawPieChart(uploadedData);
-                break;
-            default:
-                break;
-        }
-    }
-
-    function validateJsonData(json) {
-        try {
-            // Parse the JSON input
-            const parsedData = JSON.parse(json);
-
-            // Validate that parsedData is an array
-            if (!Array.isArray(parsedData)) {
-                return { error: 'Data must be an array of objects.', data: null };
-            }
-
-            // Validate each object in the array
-            parsedData.forEach((item, index) => {
-                if (typeof item !== 'object' || item === null) {
-                    return { error: `Item at index ${index} is not a valid object.`, data: null };
-                }
-
-                // Check if required fields exist
-                if (!item.hasOwnProperty('label') || !item.hasOwnProperty('value')) {
-                    return { error: `Item at index ${index} is missing required fields (label, value).`, data: null };
-                }
-
-                // Ensure that value is a number
-                if (typeof item.value !== 'number') {
-                    return { error: `Item at index ${index} has a non-numeric value.`, data: null };
-                }
-            });
-
-            // If all validations pass, return the parsed data
-            return { error: null, data: parsedData };
-
-        } catch (error) {
-            // Return error message for invalid JSON
-            return { error: 'Invalid JSON format: ' + error.message, data: null };
-        }
-    }
-
-// Generate chart
-
-function getFieldColor (field, i) {
-    return fieldColors[field] || getColor(i);
-}
-
-// line chart
-function drawLineChart(propsData) {
-    const data = checkDataForDuplicate(propsData);
-    let scale = 1;
-    let offsetX = 0;
-    let offsetY = 0;
-    let isDragging = false;
-    let dragStartX, dragStartY;
-
-    const containerWidth = window.innerWidth;
-    const canvasWidth = Math.max(containerWidth, 600); // Minimum width of 600px for smaller screens
-    const canvasHeight = 500; // Keep the height fixed, or you can adjust based on container
-
-    const canvas = createElement({tag: 'canvas', id: 'line-chart', width: canvasWidth, height: canvasHeight});
-    const ctx = canvas.getContext('2d');
-
-    // Dynamically calculate chart width, leaving space for the legend
-    const legendWidth = 160; // Fixed width for the legend section
-    const chartHeight = canvas.height - 60; // Keep height consistent
-    const padding = 30;
-
-    const isNumeric = (value) => !isNaN(parseFloat(value)) && isFinite(value);
-
-    const fields = [...yFields];
-    const values = [...xFields];
-
-    const maxValue = Math.max(
-        ...data.flatMap(d =>
-            fields.map(field => {
-                const value = d[field];
-                return isNumeric(value) ? parseFloat(value) : -Infinity; // Use -Infinity to exclude non-numeric values
-            })
-        )
+  }
+
+  const chartWidth = () =>
+    Math.min(1100, Math.max(480, Math.floor(chartContainer.clientWidth - 48)));
+
+  function addCanvasToChartContainer(canvas, extra) {
+    chartContainer.innerHTML = "";
+    const wrap = createElement({ tag: "div" });
+    wrap.style.cssText =
+      "display:flex;flex-direction:column;align-items:center;gap:16px;width:100%";
+    wrap.appendChild(canvas);
+    if (extra) wrap.appendChild(extra);
+    chartContainer.appendChild(wrap);
+  }
+
+  // ---------- Error toast ----------
+  const errorCard = document.querySelector(".error-card");
+  const messageText = errorCard.querySelector(".message-text");
+  const subText = errorCard.querySelector(".sub-text");
+  let errTimer;
+
+  function showError(title = "", message = "") {
+    messageText.textContent = title;
+    subText.textContent = message;
+    errorCard.style.display = "flex";
+    errorCard.classList.remove("hide");
+    errorCard.classList.remove("show");
+    void errorCard.offsetWidth; // restart the animation
+    errorCard.classList.add("show");
+    clearTimeout(errTimer);
+    errTimer = setTimeout(hideError, 5000);
+  }
+
+  function hideError() {
+    errorCard.classList.add("hide");
+    errorCard.classList.remove("show");
+    errorCard.addEventListener(
+      "transitionend",
+      () => {
+        if (errorCard.classList.contains("hide"))
+          errorCard.style.display = "none";
+      },
+      { once: true },
     );
-    canvas.addEventListener('wheel', function(event) {
-       const zoomAmount = event.deltaY * -0.001;
-       scale = Math.min(Math.max(0.5, scale + zoomAmount), 5);
-       draw();
-    });
+  }
 
-    canvas.addEventListener('mousedown', function(event) {
-        isDragging = true;
-        dragStartX = event.offsetX - offsetX;
-        dragStartY = event.offsetY - offsetY;
-    });
+  $("close-btn").addEventListener("click", hideError);
 
-    canvas.addEventListener('mousemove', function(event) {
-        if(isDragging) {
-            offsetX = event.offsetX - dragStartX;
-            offsetY = event.offsetY - dragStartY;
-            draw();
+  // ---------- Theme ----------
+  function applyTheme() {
+    document.body.classList.toggle("dark-mode", themeToggle.checked);
+    document.documentElement.setAttribute(
+      "data-theme",
+      themeToggle.checked ? "dark" : "light",
+    );
+    rerender();
+  }
+  themeToggle.addEventListener("change", applyTheme);
+
+  // ---------- Upload ----------
+  const preventDefaults = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  ["dragenter", "dragover", "dragleave", "drop"].forEach((n) =>
+    dropArea.addEventListener(n, preventDefaults, false),
+  );
+  ["dragenter", "dragover"].forEach((n) =>
+    dropArea.addEventListener(n, () => dropArea.classList.add("active"), false),
+  );
+  ["dragleave", "drop"].forEach((n) =>
+    dropArea.addEventListener(
+      n,
+      () => dropArea.classList.remove("active"),
+      false,
+    ),
+  );
+  dropArea.addEventListener(
+    "drop",
+    (e) => handleFiles(e.dataTransfer.files),
+    false,
+  );
+  dropArea.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    handleFiles(fileInput.files);
+    fileInput.value = "";
+  });
+
+  const extOf = (name) => name.split(".").pop().toLowerCase();
+
+  function handleFiles(files) {
+    [...files].forEach((file) => {
+      if (["csv", "xls", "xlsx", "json"].includes(extOf(file.name)))
+        readFile(file);
+      else
+        showError(
+          "File type not supported",
+          `${file.name} is not a CSV, Excel or JSON file.`,
+        );
+    });
+  }
+
+  function readFile(file) {
+    const ext = extOf(file.name);
+    const reader = new FileReader();
+    reader.onerror = () => showError("Could not read file", file.name);
+
+    if (ext === "json") {
+      reader.onload = (e) => {
+        try {
+          const json = JSON.parse(e.target.result);
+          if (
+            !Array.isArray(json) ||
+            !json.length ||
+            typeof json[0] !== "object" ||
+            json[0] === null
+          )
+            throw new Error();
+          loadDataset(json, file);
+        } catch (err) {
+          showError(
+            "Invalid JSON file",
+            "Expected a non-empty array of objects.",
+          );
         }
-    })
+      };
+      reader.readAsText(file);
+    } else {
+      reader.onload = (e) => {
+        try {
+          const wb =
+            ext === "csv"
+              ? XLSX.read(e.target.result, { type: "string" })
+              : XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {
+            defval: "",
+          });
+          if (!rows.length) throw new Error();
+          loadDataset(rows, file);
+        } catch (err) {
+          showError("Invalid file", `${file.name} has no readable rows.`);
+        }
+      };
+      if (ext === "csv") reader.readAsText(file);
+      else reader.readAsArrayBuffer(file);
+    }
+  }
 
-    canvas.addEventListener('mouseup', function() {
-        isDragging = false;
+  function loadDataset(data, file) {
+    uploadedData = data;
+    pieIndex = 0;
+    hasChart = false;
+    chartContainer.innerHTML = "";
+    clearFields();
+    createDataPreviewTable(data);
+    if (file) {
+      manualDataEntry.value = "";
+      lastManual = "";
+      displayFile(file);
+    }
+  }
+
+  function displayFile(file) {
+    fileList.innerHTML = "";
+    const kb = Math.max(1, Math.round(file.size / 1024));
+    fileList.appendChild(
+      createElement({
+        tag: "div",
+        className: "file-item",
+        textContent: `${file.name} · ${kb} KB`,
+      }),
+    );
+  }
+
+  // ---------- Preview table ----------
+  function createDataPreviewTable(rows) {
+    tablePlaceholder.innerHTML = "";
+    const table = createElement({ tag: "table", id: "table" });
+    const keys = Object.keys(rows[0]);
+
+    const thead = createElement({ tag: "thead" });
+    const hr = createElement({ tag: "tr" });
+    hr.appendChild(createElement({ tag: "th", textContent: "#" }));
+    keys.forEach((k) =>
+      hr.appendChild(createElement({ tag: "th", textContent: k })),
+    );
+    thead.appendChild(hr);
+
+    const tbody = createElement({ tag: "tbody" });
+    rows.slice(0, 500).forEach((row, i) => {
+      const tr = createElement({ tag: "tr" });
+      tr.appendChild(createElement({ tag: "th", textContent: i + 1 }));
+      keys.forEach((k) =>
+        tr.appendChild(createElement({ tag: "td", textContent: row[k] ?? "" })),
+      );
+      tbody.appendChild(tr);
     });
 
-    canvas.addEventListener('mouseleave', function() {
-        isDragging = false;
-    })
+    table.append(thead, tbody);
+    tablePlaceholder.appendChild(table);
+  }
+
+  // ---------- Manual data ----------
+  function validateJsonData(json) {
+    try {
+      const parsed = JSON.parse(json);
+      if (!Array.isArray(parsed) || !parsed.length)
+        return {
+          error: "Data must be a non-empty array of objects.",
+          data: null,
+        };
+      const bad = parsed.findIndex(
+        (item) =>
+          typeof item !== "object" || item === null || Array.isArray(item),
+      );
+      if (bad !== -1)
+        return { error: `Item at index ${bad} is not an object.`, data: null };
+      return { error: null, data: parsed };
+    } catch (err) {
+      return { error: "Invalid JSON: " + err.message, data: null };
+    }
+  }
+
+  // ---------- Fields (X / Y) ----------
+  let xModalBuilt = false;
+  let yModalBuilt = false;
+
+  function clearFields() {
+    xFields.clear();
+    yFields.clear();
+    Object.keys(fieldColors).forEach((k) => delete fieldColors[k]);
+    xCaptionContainer.innerHTML = "";
+    yCaptionContainer.innerHTML = "";
+    fieldXModal.innerHTML = "";
+    fieldYModal.innerHTML = "";
+    fieldXModal.classList.add("hide");
+    fieldYModal.classList.add("hide");
+    xModalBuilt = false;
+    yModalBuilt = false;
+  }
+
+  function toggleModal(axis) {
+    if (!uploadedData.length)
+      return showError("No data yet", "Upload a file or enter JSON first.");
+    const modal = axis === "x" ? fieldXModal : fieldYModal;
+    const other = axis === "x" ? fieldYModal : fieldXModal;
+    other.classList.add("hide");
+    if (!(axis === "x" ? xModalBuilt : yModalBuilt)) {
+      modal.appendChild(createFieldModal(uploadedData[0], axis));
+      if (axis === "x") xModalBuilt = true;
+      else yModalBuilt = true;
+    }
+    modal.classList.toggle("hide");
+  }
+
+  selectXField.addEventListener("click", () => toggleModal("x"));
+  selectYField.addEventListener("click", () => toggleModal("y"));
+
+  document.addEventListener("click", (e) => {
+    [
+      [fieldXModal, selectXField],
+      [fieldYModal, selectYField],
+    ].forEach(([modal, btn]) => {
+      if (!modal.contains(e.target) && !btn.contains(e.target))
+        modal.classList.add("hide");
+    });
+  });
+
+  function createFieldModal(fields, axis) {
+    const box = createElement({
+      tag: "div",
+      className: "fields__axis__container",
+    });
+    Object.keys(fields).forEach((key) => {
+      const row = createElement({
+        tag: "div",
+        className: "field__axis__container",
+      });
+      row.appendChild(
+        createElement({
+          tag: "span",
+          className: "field__axis",
+          textContent: `${key}: ${fields[key]}`,
+        }),
+      );
+      row.addEventListener("click", () => {
+        addField(key, axis);
+        if (axis === "x") fieldXModal.classList.add("hide");
+      });
+      box.appendChild(row);
+    });
+    return box;
+  }
+
+  function addField(fieldKey, axis) {
+    if (xFields.has(fieldKey) || yFields.has(fieldKey)) {
+      return showError(
+        "Field already added",
+        `"${fieldKey}" is already used on an axis.`,
+      );
+    }
+    if (axis === "x") {
+      xFields.clear();
+      xCaptionContainer.innerHTML = "";
+    }
+
+    const item = createElement({
+      tag: "div",
+      className: "field__axis__container",
+    });
+    const remove = createElement({
+      tag: "span",
+      className: "material-symbols-outlined remove_field_icon",
+      textContent: "close",
+    });
+
+    if (axis === "y") {
+      const input = createElement({ tag: "input", type: "color" });
+      const color = getColor(yFields.size);
+      fieldColors[fieldKey] = fieldColors[fieldKey] || color;
+      input.value = fieldColors[fieldKey];
+      input.style.cssText =
+        "width:34px;height:34px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer;flex:none";
+      input.addEventListener("input", (e) => {
+        fieldColors[fieldKey] = e.target.value;
+        rerender();
+      });
+      item.appendChild(input);
+    }
+
+    item.appendChild(
+      createElement({
+        tag: "span",
+        className: "field__axis",
+        textContent: fieldKey,
+      }),
+    );
+    item.appendChild(remove);
+
+    remove.addEventListener("click", () => {
+      if (axis === "x") xFields.delete(fieldKey);
+      else {
+        yFields.delete(fieldKey);
+        delete fieldColors[fieldKey];
+      }
+      item.remove();
+      if (hasChart && (!xFields.size || !yFields.size)) {
+        hasChart = false;
+        chartContainer.innerHTML = "";
+      }
+      rerender();
+    });
+
+    if (axis === "x") {
+      xFields.add(fieldKey);
+      xCaptionContainer.appendChild(item);
+    } else {
+      yFields.add(fieldKey);
+      yCaptionContainer.appendChild(item);
+    }
+    rerender();
+  }
+
+  function ensureFields() {
+    if (xFields.size && yFields.size) return true;
+    const first = uploadedData[0] || {};
+    if (
+      !xFields.size &&
+      !yFields.size &&
+      "label" in first &&
+      "value" in first
+    ) {
+      addField("label", "x");
+      addField("value", "y");
+      return true;
+    }
+    return false;
+  }
+
+  // Group rows by X field, summing numeric Y values for duplicates
+  function prepareData() {
+    const x = [...xFields][0];
+    const ys = [...yFields];
+    const map = new Map();
+    uploadedData.forEach((row) => {
+      const key = String(row[x] ?? "");
+      let agg = map.get(key);
+      if (!agg) {
+        agg = {};
+        ys.forEach((y) => (agg[y] = 0));
+        map.set(key, agg);
+      }
+      ys.forEach((y) => {
+        const v = parseFloat(row[y]);
+        if (isFinite(v)) agg[y] += v;
+      });
+    });
+    const rows = [...map.values()];
+    const hasNumbers = uploadedData.some((row) =>
+      ys.some((y) => isFinite(parseFloat(row[y]))),
+    );
+    return { xName: x, ys, labels: [...map.keys()], rows, hasNumbers };
+  }
+
+  // ---------- Customization ----------
+  graphTitleInput.addEventListener("input", (e) => {
+    graphTitleValue = e.target.value;
+    rerender();
+  });
+
+  resetFileBtn.addEventListener("click", () => {
+    tablePlaceholder.innerHTML = "";
+    uploadedData = [];
+    lastManual = "";
+    pieIndex = 0;
+    hasChart = false;
+    manualDataEntry.value = "";
+    chartContainer.innerHTML = "";
+    fileList.innerHTML = "";
+    clearFields();
+  });
+
+  // ---------- Chart generation ----------
+  dropdownButton.addEventListener("change", (e) => {
+    chosenChartType = e.target.value;
+    if (hasChart) drawChosenChart(chosenChartType, true);
+  });
+
+  generateChartBtn.addEventListener("click", () =>
+    drawChosenChart(chosenChartType),
+  );
+
+  const rerender = () => {
+    if (hasChart) drawChosenChart(chosenChartType, true);
+  };
+
+  let resizeTimer;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(rerender, 200);
+  });
+
+  function drawChosenChart(type, silent = false) {
+    const fail = (title, msg) => {
+      if (!silent) showError(title, msg);
+      return false;
+    };
+
+    const manual = manualDataEntry.value.trim();
+    if (manual) {
+      const result = validateJsonData(manual);
+      if (result.error) return fail("Invalid data", result.error);
+      if (manual !== lastManual) {
+        lastManual = manual;
+        loadDataset(result.data, null);
+      }
+    }
+
+    if (!uploadedData || !uploadedData.length)
+      return fail("No data", "Upload a file or enter JSON data first.");
+    if (!ensureFields())
+      return fail(
+        "Select fields",
+        "Pick one X axis field and at least one Y axis field.",
+      );
+
+    const d = prepareData();
+    if (!d.hasNumbers)
+      return fail(
+        "No numbers found",
+        "The selected Y axis fields have no numeric values.",
+      );
+
+    hasChart = true;
+    chosenChartType = type;
+    if (type === "Bar") drawBarChart(d);
+    else if (type === "Pie") drawPieChart(d);
+    else drawLineChart(d);
+    return true;
+  }
+
+  // ---------- Shared chart pieces ----------
+  const titleOf = (d) =>
+    graphTitleValue ||
+    `${d.ys.length === 1 ? d.ys[0] : "Values"} by ${d.xName}`;
+
+  // Title + pill-style legend (squares with rounded corners). Returns the y where the legend ends.
+  function drawHeader(ctx, th, W, d, colors) {
+    ctx.fillStyle = th.text;
+    ctx.font = `600 20px ${FONT}`;
+    ctx.fillText(titleOf(d), 0, 22);
+
+    let x = 0;
+    let y = 58;
+    ctx.font = `500 14px ${FONT}`;
+    d.ys.forEach((key, i) => {
+      const tw = ctx.measureText(key).width;
+      if (x > 0 && x + tw + 34 > W) {
+        x = 0;
+        y += 26;
+      }
+      rr(ctx, x, y - 11, 12, 12, 4);
+      ctx.fillStyle = vGrad(ctx, y - 11, y + 1, colors[i], 0.3, 0);
+      ctx.fill();
+      ctx.fillStyle = th.muted;
+      ctx.fillText(key, x + 20, y);
+      x += tw + 44;
+    });
+    return y + 14;
+  }
+
+  function drawGrid(ctx, th, L, W, top, plotH, max) {
+    ctx.font = `400 13px ${FONT}`;
+    ctx.setLineDash([5, 6]);
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 5; i++) {
+      const y = top + plotH - (i * plotH) / 5;
+      ctx.strokeStyle = th.grid;
+      ctx.beginPath();
+      ctx.moveTo(L, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+      ctx.fillStyle = th.muted;
+      ctx.textAlign = "left";
+      ctx.fillText(fmt((max * i) / 5), 0, y + 4);
+    }
+    ctx.setLineDash([]);
+  }
+
+  function clampOffset(off, plotW, baseW) {
+    return Math.min(0, Math.max(off, -(plotW - baseW)));
+  }
+
+  function attachPanZoom(cv, state, L, onChange) {
+    cv.c.addEventListener(
+      "wheel",
+      (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return; // keep normal page scrolling
+        e.preventDefault();
+        const p = pointer(e, cv);
+        const next = Math.min(
+          8,
+          Math.max(1, state.scale * (e.deltaY < 0 ? 1.12 : 1 / 1.12)),
+        );
+        state.offX = p.x - L - (p.x - L - state.offX) * (next / state.scale);
+        state.scale = next;
+        onChange();
+      },
+      { passive: false },
+    );
+    cv.c.addEventListener("mousedown", (e) => {
+      if (state.scale <= 1) return;
+      state.drag = true;
+      state.startX = pointer(e, cv).x - state.offX;
+      cv.c.style.cursor = "grabbing";
+    });
+    window.addEventListener("mouseup", () => {
+      state.drag = false;
+      cv.c.style.cursor = "default";
+    });
+  }
+
+  // ---------- Line chart ----------
+  function drawLineChart(d) {
+    const W = chartWidth();
+    const H = 460;
+    const cv = makeCanvas("line-chart", W, H);
+    const { ctx } = cv;
+    const colors = d.ys.map((y, i) => getFieldColor(y, i));
+    const n = d.labels.length;
+    const L = 52;
+    const state = { scale: 1, offX: 0, drag: false, startX: 0 };
+    let active = n - 1;
+    const defaultActive = n - 1;
+    let geo = {};
 
     function draw() {
-        const chartWidth = (canvas.width - legendWidth - 60) * scale;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const th = getTheme();
+      begin(cv);
+      const top = drawHeader(ctx, th, W, d, colors) + 14;
+      const B = 46;
+      const plotH = Math.max(120, H - top - B);
+      const baseW = W - L - 8;
+      const plotW = baseW * state.scale;
+      const inset = 18;
+      state.offX = clampOffset(state.offX, plotW, baseW);
+      const step = n > 1 ? (plotW - inset * 2) / (n - 1) : 0;
+      const xAt = (i) =>
+        n > 1 ? L + inset + state.offX + i * step : L + baseW / 2;
+      const max = niceMax(
+        Math.max(...d.rows.flatMap((r) => d.ys.map((y) => r[y]))),
+      );
+      const yAt = (v) => top + plotH - (v / max) * plotH;
+      geo = { L, inset, step, top, plotH };
 
-        // Draw graph title
+      drawGrid(ctx, th, L, W, top, plotH, max);
 
-        ctx.fillStyle = '#000';
-        ctx.font = '18px Arial';
-        const titleWidth = ctx.measureText(graphTitleValue).width; // Calculate the width of the title
-        const titleX = (canvas.width - titleWidth) / 2; // Calculate x position to center the title
-        ctx.fillText(graphTitleValue, titleX, padding - 10); // Draw the title
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(L - 6, 0, baseW + 12, H);
+      ctx.clip();
 
-        // Draw X and Y axes
+      d.ys.forEach((y, s) => {
+        const pts = d.rows.map((r, i) => [xAt(i), yAt(r[y])]);
+        const path = () => {
+          ctx.beginPath();
+          pts.forEach(([px, py], i) => {
+            if (i === 0) {
+              ctx.moveTo(px, py);
+              return;
+            }
+            const [qx, qy] = pts[i - 1];
+            const mx = (qx + px) / 2;
+            ctx.bezierCurveTo(mx, qy, mx, py, px, py);
+          });
+        };
+        if (n > 1) {
+          path();
+          ctx.lineTo(pts[n - 1][0], top + plotH);
+          ctx.lineTo(pts[0][0], top + plotH);
+          ctx.closePath();
+          const g = ctx.createLinearGradient(0, top, 0, top + plotH);
+          g.addColorStop(0, tint(colors[s], 0.35));
+          g.addColorStop(1, tint(colors[s], 0.95));
+          ctx.globalAlpha = 0.45;
+          ctx.fillStyle = g;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+
+          path();
+          ctx.strokeStyle = vGrad(ctx, top, top + plotH, colors[s], 0, 0);
+          ctx.strokeStyle = colors[s];
+          ctx.lineWidth = 3;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.stroke();
+        }
+        if (n <= 40) {
+          pts.forEach(([px, py], i) => {
+            ctx.beginPath();
+            ctx.arc(px, py, i === active ? 6 : 4, 0, Math.PI * 2);
+            ctx.fillStyle = th.surface;
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = colors[s];
+            ctx.stroke();
+          });
+        }
+      });
+
+      // X labels
+      const stride = Math.max(1, Math.ceil(64 / Math.max(step, 1)));
+      ctx.font = `400 13px ${FONT}`;
+      d.labels.forEach((label, i) => {
+        const x = xAt(i);
+        const y = top + plotH + 28;
+        if (i === active) {
+          pill(ctx, th, short(label), x, y - 4);
+          return;
+        }
+        if (i % stride) return;
+        ctx.fillStyle = th.muted;
+        ctx.textAlign = "center";
+        ctx.fillText(short(label), x, y);
+      });
+
+      // Value pills for the active point
+      if (active >= 0 && active < n) {
+        d.ys.forEach((y) => {
+          const py = Math.max(top + 4, yAt(d.rows[active][y]) - 24);
+          pill(ctx, th, fmt(d.rows[active][y]), xAt(active), py);
+        });
+      }
+      ctx.restore();
+    }
+
+    cv.c.addEventListener("mousemove", (e) => {
+      const p = pointer(e, cv);
+      if (state.drag) {
+        state.offX = p.x - state.startX;
+        draw();
+        return;
+      }
+      if (n > 1 && geo.step) {
+        const idx = Math.round(
+          (p.x - geo.L - geo.inset - state.offX) / geo.step,
+        );
+        const next = Math.min(n - 1, Math.max(0, idx));
+        if (next !== active) {
+          active = next;
+          draw();
+        }
+      }
+    });
+    cv.c.addEventListener("mouseleave", () => {
+      state.drag = false;
+      active = defaultActive;
+      draw();
+    });
+    attachPanZoom(cv, state, L, draw);
+
+    draw();
+    addCanvasToChartContainer(cv.c);
+  }
+
+  // ---------- Bar chart ----------
+  function drawBarChart(d) {
+    const W = chartWidth();
+    const H = 460;
+    const cv = makeCanvas("bar-chart", W, H);
+    const { ctx } = cv;
+    const colors = d.ys.map((y, i) => getFieldColor(y, i));
+    const n = d.labels.length;
+    const k = d.ys.length;
+    const L = 52;
+    const state = { scale: 1, offX: 0, drag: false, startX: 0 };
+    const groupMax = d.rows.map((r) => Math.max(...d.ys.map((y) => r[y])));
+    const defaultActive = groupMax.indexOf(Math.max(...groupMax));
+    let active = defaultActive;
+    let geo = {};
+
+    function draw() {
+      const th = getTheme();
+      begin(cv);
+      const top = drawHeader(ctx, th, W, d, colors) + 30;
+      const B = 46;
+      const plotH = Math.max(120, H - top - B);
+      const baseW = W - L - 8;
+      const plotW = baseW * state.scale;
+      const slot = plotW / n;
+      state.offX = clampOffset(state.offX, plotW, baseW);
+      const max = niceMax(Math.max(...groupMax));
+      geo = { slot, L };
+
+      drawGrid(ctx, th, L, W, top, plotH, max);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(L - 6, 0, baseW + 12, H);
+      ctx.clip();
+
+      const gap = 6;
+      const barW = Math.min(56, Math.max(6, (slot * 0.72 - (k - 1) * gap) / k));
+      const groupW = k * barW + (k - 1) * gap;
+      const base = top + plotH;
+
+      d.rows.forEach((row, i) => {
+        const gx = L + state.offX + slot * (i + 0.5) - groupW / 2;
+        d.ys.forEach((y, j) => {
+          const h = (row[y] / max) * plotH;
+          const x = gx + j * (barW + gap);
+          const dim = k === 1 && i !== active; // single series: only the active bar is vivid
+          rr(ctx, x, base - h, barW, Math.max(h, 0), 12);
+          ctx.fillStyle = dim
+            ? vGrad(ctx, base - h, base, colors[j], 0.84, 0.7)
+            : vGrad(ctx, base - h, base, colors[j], 0.3, 0);
+          if (h > 0) ctx.fill();
+          if (barW >= 22 || i === active) {
+            ctx.fillStyle = th.text;
+            ctx.font = `500 13px ${FONT}`;
+            ctx.textAlign = "center";
+            ctx.fillText(fmt(row[y]), x + barW / 2, base - h - 10);
+          }
+        });
+      });
+
+      const stride = Math.max(1, Math.ceil(64 / Math.max(slot, 1)));
+      d.labels.forEach((label, i) => {
+        const x = L + state.offX + slot * (i + 0.5);
+        const y = base + 28;
+        if (i === active) {
+          pill(ctx, th, short(label), x, y - 4);
+          return;
+        }
+        if (i % stride) return;
+        ctx.fillStyle = th.muted;
+        ctx.font = `400 13px ${FONT}`;
+        ctx.textAlign = "center";
+        ctx.fillText(short(label), x, y);
+      });
+      ctx.restore();
+    }
+
+    cv.c.addEventListener("mousemove", (e) => {
+      const p = pointer(e, cv);
+      if (state.drag) {
+        state.offX = p.x - state.startX;
+        draw();
+        return;
+      }
+      const idx = Math.floor((p.x - geo.L - state.offX) / geo.slot);
+      if (idx >= 0 && idx < n && idx !== active) {
+        active = idx;
+        draw();
+      }
+    });
+    cv.c.addEventListener("mouseleave", () => {
+      state.drag = false;
+      active = defaultActive;
+      draw();
+    });
+    attachPanZoom(cv, state, L, draw);
+
+    draw();
+    addCanvasToChartContainer(cv.c);
+  }
+
+  // ---------- Donut chart ----------
+  function drawPieChart(d) {
+    const W = chartWidth();
+    const wide = W >= 640;
+    const R = wide ? Math.min(180, W * 0.28) : Math.min(150, W / 2 - 30);
+    const H = wide ? 460 : 200 + R * 2 + 40 + d.ys.length * 30;
+    const cv = makeCanvas("pie-chart", W, H);
+    const { ctx } = cv;
+    const colors = d.ys.map((y, i) => getFieldColor(y, i));
+    const n = d.rows.length;
+    pieIndex = Math.min(pieIndex, n - 1);
+
+    function draw() {
+      const th = getTheme();
+      begin(cv);
+      const row = d.rows[pieIndex];
+      const items = d.ys.map((y, i) => ({
+        name: y,
+        v: row[y],
+        color: colors[i],
+      }));
+      const total = items.reduce((s, it) => s + Math.max(0, it.v), 0);
+
+      ctx.fillStyle = th.text;
+      ctx.font = `600 20px ${FONT}`;
+      ctx.fillText(titleOf(d), 0, 22);
+      ctx.fillStyle = th.muted;
+      ctx.font = `400 15px ${FONT}`;
+      ctx.fillText(`${d.xName}: ${d.labels[pieIndex]}`, 0, 66);
+      ctx.fillStyle = th.text;
+      ctx.font = `600 40px ${FONT}`;
+      ctx.fillText(fmt(total), 0, 112);
+
+      const cx = wide ? W - R - 30 : W / 2;
+      const cy = wide ? H / 2 + 16 : 160 + R;
+      const thick = R * 0.36;
+      const rm = R - thick / 2;
+      const legendY = wide
+        ? Math.max(170, H - 40 - d.ys.length * 30)
+        : cy + R + 40;
+
+      items.forEach((it, i) => {
+        const y = legendY + i * 30;
+        rr(ctx, 0, y - 11, 12, 12, 4);
+        ctx.fillStyle = vGrad(ctx, y - 11, y + 1, it.color, 0.3, 0);
+        ctx.fill();
+        ctx.fillStyle = th.muted;
+        ctx.font = `400 15px ${FONT}`;
+        ctx.fillText(it.name, 22, y);
+        ctx.fillStyle = th.text;
+        ctx.font = `500 15px ${FONT}`;
+        const vt = fmt(it.v);
+        ctx.fillText(
+          vt,
+          Math.min(wide ? 300 : W - 20, W - 20) - ctx.measureText(vt).width,
+          y,
+        );
+      });
+
+      if (total <= 0) return;
+
+      const maxV = Math.max(...items.map((it) => it.v));
+      let ang = -Math.PI / 2;
+      const gap = items.filter((it) => it.v > 0).length > 1 ? 0.04 : 0;
+      ctx.lineWidth = thick;
+
+      items.forEach((it) => {
+        if (it.v <= 0) return;
+        const sweep = (it.v / total) * Math.PI * 2;
+        const g = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+        g.addColorStop(0, tint(it.color, 0.4));
+        g.addColorStop(1, it.color);
+        ctx.strokeStyle = g;
+
+        const cap = thick / 2 / rm;
         ctx.beginPath();
-        ctx.moveTo(padding + offsetX, padding + offsetY);
-        ctx.lineTo(padding + offsetX, canvas.height - padding + offsetY);
-        ctx.lineTo(chartWidth + padding + offsetX, canvas.height - padding + offsetY);
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 3;
+        if (!gap) {
+          ctx.lineCap = "butt";
+          ctx.arc(cx, cy, rm, 0, Math.PI * 2);
+        } else if (sweep - gap > cap * 2 + 0.03) {
+          ctx.lineCap = "round";
+          ctx.arc(cx, cy, rm, ang + gap / 2 + cap, ang + sweep - gap / 2 - cap);
+        } else if (sweep - gap > 0.01) {
+          ctx.lineCap = "butt";
+          ctx.arc(cx, cy, rm, ang + gap / 2, ang + sweep - gap / 2);
+        }
         ctx.stroke();
 
-        // Draw Y axis values
-        const stepSize = maxValue / 5;
-        for (let i = 0; i <= 5; i++) {
-            const y = canvas.height - padding - (i * (chartHeight / 5)) + offsetY;
-            const value = (stepSize * i).toFixed(0);
-            ctx.fillStyle = '#000';
-            ctx.font = '12px Arial';
-            ctx.fillText(value, padding - 30 + offsetX, y + 5);
+        const mid = ang + sweep / 2;
+        const lx = cx + Math.cos(mid) * rm;
+        const ly = cy + Math.sin(mid) * rm;
+        if (sweep * rm > 30) {
+          if (it.v === maxV) {
+            pill(ctx, th, fmt(it.v), lx, ly);
+          } else {
+            ctx.fillStyle = "#ffffff";
+            ctx.font = `600 13px ${FONT}`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(fmt(it.v), lx, ly + 1);
+            ctx.textBaseline = "alphabetic";
+            ctx.textAlign = "left";
+          }
         }
+        ang += sweep;
+      });
 
-        // Draw X-axis labels (years)
-        values.forEach((year) => {
-            data.forEach((item, index) => {
-                const value = item[year];
-
-                const x = padding + (index * (chartWidth / (data.length - 1))) + offsetX;
-                const y = canvas.height - padding + 20 + offsetY;
-                ctx.fillStyle = '#000';
-                ctx.font = '12px Arial';
-                ctx.fillText(value, x - 15, y);
-            })
-        });
-
-        // Draw lines for each field
-        fields.forEach((field, index) => {
-            const color = getFieldColor(field, index)
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-
-            data.forEach((point, i) => {
-                const x = padding + (i * (chartWidth / (data.length - 1))) + offsetX;
-                const y = canvas.height - padding - (point[field] / maxValue) * chartHeight + offsetY;
-                if (i === 0) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-                // Draw small circles for data points
-                ctx.arc(x, y, 4, 0, 2 * Math.PI);
-            });
-            ctx.stroke();
-        });
-
-        // Draw legend
-        const legendX = chartWidth + 80 + offsetX;
-        let legendY = 50 + offsetY;
-        fields.forEach((field, index) => {
-            const color = getFieldColor(field, index)
-            ctx.fillStyle = color;
-            ctx.fillRect(legendX, legendY, 20, 20);
-            ctx.fillStyle = '#000';
-            ctx.font = '16px Arial';
-            ctx.fillText(field, legendX + 30, legendY + 15);
-            legendY += 30;
-        });
+      ctx.textAlign = "center";
+      ctx.fillStyle = th.text;
+      ctx.font = `600 24px ${FONT}`;
+      ctx.fillText(short(d.labels[pieIndex]), cx, cy + 6);
+      ctx.fillStyle = th.muted;
+      ctx.font = `400 13px ${FONT}`;
+      ctx.fillText(d.xName, cx, cy + 28);
+      ctx.textAlign = "left";
     }
 
-    draw();
-    addCanvasToChartContainer(canvas);
-}
-
-// bar chart
-function drawBarChart(propsData) {
-    const data = checkDataForDuplicate(propsData);
-    let scale = 1;
-    let offsetX = 0;
-    let offsetY = 0;
-    let isDragging = false;
-    let dragStartX, dragStartY;
-
-    const keys = [...yFields];
-    const labels = new Set(); // Use Set for unique labels
-
-    // Collect unique labels
-    xFields.forEach((field) => {
-        data.forEach((item) => {
-            const value = item[field];
-            labels.add(value);
-        });
-    });
-
-    const uniqueLabels = Array.from(labels); // Convert Set back to array
-    const dataSeries = keys.map(key => data.map(item => item[key]));
-    const maxValue = Math.max(
-        ...data.flatMap(d =>
-            keys.map(field => {
-                const value = d[field];
-                return isNumeric(value) ? parseFloat(value) : -Infinity; // Use -Infinity to exclude non-numeric values
-            })
-        )
-    );
-
-    // Create canvas
-    const barCanvas = createElement({ tag: 'canvas', id: 'bar-chart' });
-    const barCtx = barCanvas.getContext('2d');
-
-    barCanvas.addEventListener('wheel', function(event) {
-        const zoomAmount = event.deltaY * -0.001;
-        scale = Math.min(Math.max(0.5, scale + zoomAmount), 5);
+    let extra = null;
+    if (n > 1) {
+      extra = createElement({ tag: "div" });
+      extra.style.cssText =
+        "display:flex;gap:12px;flex-wrap:wrap;justify-content:center";
+      const prev = createElement({
+        tag: "button",
+        textContent: `Previous ${d.xName}`,
+        className: "button-secondary",
+      });
+      const next = createElement({
+        tag: "button",
+        textContent: `Next ${d.xName}`,
+        className: "button-primary",
+      });
+      prev.type = next.type = "button";
+      prev.addEventListener("click", () => {
+        pieIndex = (pieIndex - 1 + n) % n;
         draw();
-    });
-
-    // Add mouse events for dragging
-    barCanvas.addEventListener('mousedown', function(event) {
-        isDragging = true;
-        dragStartX = event.offsetX - offsetX;
-        dragStartY = event.offsetY - offsetY;
-    });
-
-    barCanvas.addEventListener('mousemove', function(event) {
-        if(isDragging) {
-            offsetX = event.offsetX - dragStartX;
-            offsetY = event.offsetY - dragStartY;
-            draw();
-        }
-    });
-
-    barCanvas.addEventListener('mouseup', function() {
-        isDragging = false;
-    });
-
-    barCanvas.addEventListener('mouseleave', function() {
-        isDragging = false;
-    });
-
-    barCanvas.width = 900;
-    barCanvas.height = 400;
-
-    function draw() {
-        const barChartHeight = barCanvas.height - 60; // Padding for labels
-        const barPadding = 50;
-        const baseBarWidth = 40; // Base width of each bar group (without scaling)
-        const barWidth = baseBarWidth * scale; // Scale the bar width
-
-        // Clear the canvas
-        barCtx.clearRect(0, 0, barCanvas.width, barCanvas.height);
-
-        // Draw X and Y axis
-        barCtx.beginPath();
-        barCtx.moveTo(barPadding, barPadding);
-        barCtx.lineTo(barPadding, barCanvas.height - barPadding);
-        barCtx.lineTo(barCanvas.width - barPadding, barCanvas.height - barPadding);
-        barCtx.strokeStyle = '#000';
-        barCtx.lineWidth = 2;
-        barCtx.stroke();
-
-        // Calculate and draw the title
-        barCtx.fillStyle = '#000';
-        barCtx.font = '18px Arial';
-        const titleWidth = barCtx.measureText(graphTitleValue).width; // Calculate the width of the title
-        const titleX = (barCanvas.width - titleWidth) / 2; // Calculate x position to center the title
-        barCtx.fillText(graphTitleValue, titleX, barPadding - 10); // Draw the title above the graph
-
-        // Draw bars
-        uniqueLabels.forEach((label, i) => {
-            keys.forEach((key, j) => {
-                const value = dataSeries[j][i];
-                const x = barPadding + (i * (barWidth + 10)) + j * (barWidth / keys.length);
-                const y = barCanvas.height - barPadding - (value / maxValue) * barChartHeight;
-
-                barCtx.fillStyle = getFieldColor(key,  j)
-                barCtx.fillRect(x, y, barWidth / keys.length, (value / maxValue) * barChartHeight);
-            });
-
-            barCtx.fillStyle = '#000';
-            barCtx.font = '12px Arial';
-            const labelX = barPadding + i * (barWidth + 10);
-            barCtx.fillText(label, labelX + (barWidth / 4), barCanvas.height - barPadding + 20);
-        });
-
-        // Draw Y axis values (scaling on Y-axis)
-        const stepSize = maxValue / 5;
-        for (let i = 0; i <= 5; i++) {
-            const y = barCanvas.height - barPadding - (i * (barChartHeight / 5));
-            const value = (stepSize * i).toFixed(0);
-
-            barCtx.fillStyle = '#000';
-            barCtx.font = '12px Arial';
-            barCtx.fillText(value, barPadding - 40, y + 5);
-        }
-
-        // Add a legend
-        keys.forEach((key, index) => {
-            const legendX = barCanvas.width - barPadding + 10;
-            const legendY = barPadding + index * 20;
-
-            // Color square for the legend
-            barCtx.fillStyle = getFieldColor(key,  index)
-            barCtx.fillRect(legendX, legendY, 15, 15);
-
-            // Series name
-            barCtx.fillStyle = '#000';
-            barCtx.font = '12px Arial';
-            barCtx.fillText(key, legendX + 20, legendY + 12);
-        });
+      });
+      next.addEventListener("click", () => {
+        pieIndex = (pieIndex + 1) % n;
+        draw();
+      });
+      extra.append(prev, next);
     }
 
     draw();
-    addCanvasToChartContainer(barCanvas);
-}
+    addCanvasToChartContainer(cv.c, extra);
+  }
 
-// Pie chart
-function drawPieChart(propsData) {
-    const validatedData = checkDataForDuplicate(propsData);
-    const data = [...validatedData];
+  // ---------- Export & print ----------
+  // Copy the chart onto a solid background so exports look right in both themes
+  function snapshotCanvas() {
+    const src = chartContainer.querySelector("canvas");
+    if (!src) return null;
+    const out = document.createElement("canvas");
+    out.width = src.width;
+    out.height = src.height;
+    const o = out.getContext("2d");
+    o.fillStyle = getTheme().surface;
+    o.fillRect(0, 0, out.width, out.height);
+    o.drawImage(src, 0, 0);
+    return out;
+  }
 
-    // Convert all values in the data to strings, and then parse them as numbers
-    data.forEach(item => {
-        for (const key of yFields) {
-            item[key] = parseFloat(String(item[key])); // Ensure values are parsed as floats
-        }
-    });
+  function openPrintWindow(canvas) {
+    const win = window.open("", "_blank");
+    if (!win)
+      return showError(
+        "Pop-up blocked",
+        "Allow pop-ups for this site to print or export PDF.",
+      );
+    const title = (graphTitleValue || "Chart").replace(/[<>&]/g, "");
+    win.document.write(
+      `<html><head><title>${title}</title></head><body style="margin:0"><img src="${canvas.toDataURL("image/png")}" style="width:100%;height:auto" /></body></html>`,
+    );
+    win.document.close();
+    win.onload = () => win.print();
+  }
 
-    console.log('propsData', propsData);
-    console.log('data', data);
+  function download(href, name) {
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    a.click();
+  }
 
-    const pieCanvas = createElement({
-        tag: 'canvas',
-        id: 'pie-chart',
-        width: window.innerWidth - 100,
-        height: window.innerHeight - 450
-    });
+  exportSelect.addEventListener("change", (e) => {
+    exportType = e.target.value;
+  });
 
-    const pieCtx = pieCanvas.getContext('2d');
+  exportBtn.addEventListener("click", () => {
+    const canvas = snapshotCanvas();
+    if (!canvas)
+      return showError("No chart to export", "Generate a chart first.");
 
-    let keyId = 0;
-
-    function updateChart() {
-        pieCtx.clearRect(0, 0, pieCanvas.width, pieCanvas.height);
-
-        const keys = [...yFields];
-        const total = keys.reduce((sum, key) => sum + data[keyId][key], 0);
-
-        const radius = pieCanvas.height / 2 - 20;
-        let startAngle = 0;
-
-        keys.forEach((key, i) => {
-            const value = data[keyId][key];
-            const sliceAngle = (value / total) * 2 * Math.PI;
-            const color = getFieldColor(key, i);
-
-            pieCtx.beginPath();
-            pieCtx.moveTo(pieCanvas.width / 2, pieCanvas.height / 2);
-            pieCtx.arc(
-                pieCanvas.width / 2,
-                pieCanvas.height / 2,
-                radius,
-                startAngle,
-                startAngle + sliceAngle
-            );
-            pieCtx.closePath();
-
-            pieCtx.fillStyle = color;
-            pieCtx.fill();
-
-            const textX = pieCanvas.width / 2 + Math.cos(startAngle + sliceAngle / 2) * (radius / 1.5);
-            const textY = pieCanvas.height / 2 + Math.sin(startAngle + sliceAngle / 2) * (radius / 1.5);
-            const percentage = ((value / total) * 100).toFixed(1) + '%';
-
-            pieCtx.fillStyle = '#000';
-            pieCtx.font = '20px Arial';
-            pieCtx.fillText(percentage, textX, textY);
-
-            // Update startAngle for the next slice
-            startAngle += sliceAngle;
-
-            // Draw legends
-            const legendX = pieCanvas.width - 500;
-            const legendY = 30 + i * 30;
-
-            pieCtx.fillStyle = color;
-            pieCtx.font = '20px Arial';
-            pieCtx.fillText(key, legendX + 20, legendY + 12);
-        });
-
-        pieCtx.fillStyle = '#000';
-        pieCtx.font = '30px Arial';
-        pieCtx.textAlign = 'center';
-        pieCtx.fillText(graphTitleValue, pieCanvas.width / 2, 40); // Adjust the Y position as needed
-
-        // Draw a Year
-        pieCtx.fillStyle = '#000';
-        pieCtx.font = '30px Arial';
-        const xKey = [...xFields];
-        pieCtx.fillText(`Year: ${data[keyId][xKey]}`, pieCanvas.width / 3.5 - 50, 22);
+    if (exportType === "png") {
+      download(canvas.toDataURL("image/png", 1.0), "graph.png");
+    } else if (exportType === "svg") {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" version="1.1"><image x="0" y="0" width="${canvas.width}" height="${canvas.height}" href="${canvas.toDataURL("image/png")}"/></svg>`;
+      const url = URL.createObjectURL(
+        new Blob([svg], { type: "image/svg+xml;charset=utf-8" }),
+      );
+      download(url, "graph.svg");
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else {
+      openPrintWindow(canvas);
     }
+  });
 
-    const nextYearButton = createElement({ tag: 'button', textContent: 'Next year', className: 'button-primary' });
+  function printChart() {
+    const canvas = snapshotCanvas();
+    if (!canvas)
+      return showError("No chart to print", "Generate a chart first.");
+    openPrintWindow(canvas);
+  }
 
-    nextYearButton.addEventListener('click', () => {
-        keyId = (keyId + 1) % data.length;
-        updateChart();
-    });
+  printBtn.addEventListener("click", printChart);
 
-    updateChart();
-    addCanvasToChartContainer(pieCanvas);
-    chartContainer.appendChild(nextYearButton);
-}
-
-
-    function checkDataForDuplicate(data) {
-        const result = {};
-
-        data.forEach(item => {
-            // Ensure Year is defined and convert to string, else skip this item or handle accordingly
-            const yearValue = item.Year ? String(item.Year).toLowerCase() : null;
-
-            // If no valid Year, skip this entry
-            if (!yearValue) return;
-
-            const { Year, ...values } = item;
-
-            if (result[yearValue]) {
-                // If the year is already present, sum the numeric values
-                Object.keys(values).forEach(key => {
-                    if (typeof values[key] === 'number') {
-                        result[yearValue][key] += values[key];
-                    }
-                });
-            } else {
-                // Otherwise, initialize the year entry
-                result[yearValue] = { ...values };
-            }
-        });
-
-        // Convert the result back to an array, restoring the Year field as a number
-        return Object.entries(result).map(([year, values]) => ({
-            Year: parseInt(year, 10), // Parse year as a number
-            ...values
-        }));
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyP") {
+      e.preventDefault();
+      printChart();
     }
+  });
 
-
-    // Customization panel functions ✒️
-
-    graphTitleInput.addEventListener('change', (e) => {
-        graphTitleValue = e.target.value;
-    });
-
-    selectXField.addEventListener('click', showXFieldModal);
-    selectYField.addEventListener('click', showYFieldModal);
-
-    let xFieldModalContent = null;
-    let yFieldModalContent = null;
-
-    function showXFieldModal() {
-        if (uploadedData && uploadedData.length > 0) {
-            if(!fieldYModal.classList.contains('hide')){
-                fieldYModal.classList.toggle('hide');
-            }
-
-            if (!xFieldModalContent) {
-                const fields = uploadedData[0];
-                xFieldModalContent = createFieldModal(fields, 'x');
-                fieldXModal.appendChild(xFieldModalContent);
-            }
-                fieldXModal.classList.toggle('hide');
-        }
-    }
-
-    function showYFieldModal() {
-        if (uploadedData && uploadedData.length > 0) {
-            if(!fieldXModal.classList.contains('hide')){
-                fieldXModal.classList.toggle('hide');
-            }
-
-            if (!yFieldModalContent) {
-                yFieldModalContent = createFieldModal(uploadedData[0], 'y');
-                fieldYModal.appendChild(yFieldModalContent);
-            }
-            fieldYModal.classList.toggle('hide');
-        }
-    }
-
-    function createFieldModal(fields, axis) {
-        const fieldsContainer = createElement({ tag: 'div', className: 'fields__axis__container' });
-        for(let key in fields) {
-            const fieldContainer = createElement({ tag: 'div', className: 'field__axis__container' });
-            const fieldElement = createElement({tag: 'span', className: 'field__axis', textContent: `${key}:${fields[key]}`});
-
-            fieldContainer.addEventListener('click', () => {
-                addField(key, axis);
-            });
-
-            fieldContainer.appendChild(fieldElement);
-            fieldsContainer.appendChild(fieldContainer);
-        }
-        return fieldsContainer
-    }
-
-    function addField(fieldKey, axis) {
-        if (xFields.has(fieldKey) || yFields.has(fieldKey)) {
-            return showError('You already added this field');
-        }
-        if (axis === 'x') {
-            if (xFields.size > 0) { // Check if there's already an item in xFields
-                const existingFieldKey = [...xFields][0]; // Get the existing field key
-                xFields.delete(existingFieldKey); // Remove the existing field
-                // Optional: Remove the corresponding UI element here if needed
-            }
-        }
-
-        const fieldItem = createElement({ tag: 'div', className: 'field__axis__container' });
-        const fieldItemText = createElement({ tag: 'p', textContent: fieldKey });
-        const removeFieldIcon = createElement({ tag: 'span', className: 'material-symbols-outlined remove_field_icon', textContent: 'close' });
-
-        // Only create a color input for Y-axis
-        let colorInput;
-        if (axis === 'y') {
-            colorInput = createElement({ tag: 'input', type: 'color' });
-
-            if (fieldColors[fieldKey]) {
-                colorInput.value = fieldColors[fieldKey];
-            } else {
-                let index = 0;
-                const color = getColor(index);
-                colorInput.value = color
-                fieldColors[fieldKey] = color;
-                index += 1
-            }
-
-            // Save the selected color when it changes
-            colorInput.addEventListener('input', (e) => {
-                fieldColors[fieldKey] = e.target.value; // Save color for the field
-            });
-
-            fieldItem.appendChild(colorInput); // Append the color input only for Y-axis
-        }
-
-        removeFieldIcon.addEventListener('click', () => {
-            if (axis === 'x') {
-                xFields.delete(fieldKey);
-            } else {
-                yFields.delete(fieldKey);
-                delete fieldColors[fieldKey]; // Clean up color data when field is removed
-            }
-
-            fieldItem.remove();
-        });
-
-        fieldItem.appendChild(fieldItemText);
-        fieldItem.appendChild(removeFieldIcon);
-
-        if (axis === 'x') {
-            xFields.add(fieldKey);
-            xCaptionContainer.appendChild(fieldItem);
-        } else {
-            yFields.add(fieldKey);
-            yCaptionContainer.appendChild(fieldItem);
-        }
-    }
-
-    resetFileBtn.addEventListener('click', () => {
-        tablePlaceholder.innerHTML = '';
-        uploadedData = [];
-        xFields.clear();
-        yFields.clear();
-        fieldXModal.classList.add('hide');
-        fieldYModal.classList.add('hide');
-        chartContainer.innerHTML = '';
-        fileList.innerHTML = '';
-    });
-
-    // Export functions
-
-    exportSelect.addEventListener('change', (e) => {
-        exportType = e.target.value;
-    });
-
-    exportBtn.addEventListener('click', () => {
-        const canvas = document.querySelector(`#${chosenChartType.toLowerCase()}-chart`);
-
-        if(canvas) {
-            if(exportType === 'png') {
-                const image = canvas.toDataURL('image/png', 1.0);
-
-                const link = document.createElement('a');
-                link.href = image;
-                link.download = 'graph.png';
-                link.click();
-            } else if (exportType === 'svg') {
-                const width = canvas.width;
-                const height = canvas.height;
-
-                let svgContent = `
-                  <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" version="1.1">
-                    <rect width="${width}" height="${height}" fill="white"></rect>
-                    <image x="0" y="0" width="${width}" height="${height}" href="${canvas.toDataURL('image/png')}" />
-                </svg>`;
-
-                const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8'});
-                const svgUrl = URL.createObjectURL(svgBlob);
-
-                const link = document.createElement('a');
-                link.href = svgUrl;
-                link.download = 'graph.svg';
-                link.click();
-            } else if(exportType === 'pdf') {
-                const printWindow = window.open('', '_blank');
-
-                if (printWindow) {
-                    const image = canvas.toDataURL('image/png');
-                    printWindow.document.write(`
-                    <html>
-                        <head>
-                            <title>{graphTitleValue}</title>
-                        </head>
-                        <body>
-                            <img src="${image}" style="width: 100%; height: auto;" />
-                        </body>
-                    </html>
-                `);
-                    printWindow.document.close(); // Close the document to finish loading
-                    printWindow.print(); // Trigger the print dialog
-                    // printWindow.close(); // Optionally close the print window after printing
-                }
-            }
-        } else {
-            showError('No chart to export')
-        }
-    });
-
-    window.addEventListener('keydown', (e) => {
-        // Check if the Control key and the P key are pressed together
-        if (e.ctrlKey && e.code === 'KeyP') {
-            e.preventDefault(); // Prevent the default print behavior
-
-            const canvas = document.querySelector(`#${chosenChartType.toLowerCase()}-chart`);
-
-            if (canvas) {
-                const printWindow = window.open('', '_blank');
-
-                if (printWindow) {
-                    const image = canvas.toDataURL('image/png');
-                    printWindow.document.write(`
-                    <html>
-                        <head>
-                            <title>{graphTitleValue}</title>
-                        </head>
-                        <body>
-                            <img src="${image}" style="width: 100%; height: auto;" />
-                        </body>
-                    </html>
-                `);
-                    printWindow.document.close(); // Close the document to finish loading
-                    printWindow.print(); // Trigger the print dialog
-                }
-            } else {
-                showError('No chart to export');
-            }
-        }
-    });
-
+  applyTheme();
 });
